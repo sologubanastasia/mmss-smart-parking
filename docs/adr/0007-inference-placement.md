@@ -2,7 +2,7 @@
 
 ## Статус
 
-Прийнято, 2026-12-03. Спирається на вимірювання ЛР4:
+Прийнято й підтверджено вимірюваннями ЛР4, 2026-12-03:
 - [results/inference.csv](../../results/inference.csv), [results/placement.csv](../../results/placement.csv) — латентність, пам'ять, процесор, домінування;
 - [results/accuracy.csv](../../results/accuracy.csv), [results/accuracy_spots.csv](../../results/accuracy_spots.csv) — точність;
 - [results/quantization.csv](../../results/quantization.csv), [results/frame_size.csv](../../results/frame_size.csv) — квантування й розмір кадру;
