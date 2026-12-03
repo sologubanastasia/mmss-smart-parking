@@ -7,12 +7,13 @@
 | ЛР1 | Аналіз предметної області та архітектурний опис за ISO/IEC/IEEE 42010:2022 | [requirements.md](docs/requirements.md), [діаграми](#діаграми), ADR-0001–0003, [сценарії якості](docs/quality-scenarios.md) |
 | ЛР2 | Конвеєр оброблення та адаптивне потокове передавання | [pipeline.md](docs/pipeline.md), [qoe.md](docs/qoe.md), [ADR-0004](docs/adr/0004-stream-ladder.md), [розділ нижче](#лр2-конвеєр-і-потокове-передавання) |
 | ЛР3 | Архітектура смартсистеми: сенсорні дані, розподілене розгортання та шаблони | [telemetry.md](docs/telemetry.md), [deployment.md](docs/deployment.md), [ADR-0005](docs/adr/0005-telemetry-patterns.md), [ADR-0006](docs/adr/0006-gateway-language-stack.md), [розділ нижче](#лр3-сенсорні-дані-та-розгортання-edgecloud) |
+| ЛР4 | Інтелектуальне оброблення медіаданих на периферії, захист комплексної роботи | [inference.md](docs/inference.md), [ADR-0007](docs/adr/0007-inference-placement.md), **[architecture.md](docs/architecture.md) — підсумковий архітектурний опис**, [розділ нижче](#лр4-модель-на-периферії) |
 
 Система визначає зайнятість 500 паркомісць за відео й ультразвуковими датчиками, розпізнає номери на в'їзді та виїзді, керує шлагбаумом і табло та показує водіям вільні місця. Ця предметна область зберігається в лабораторних роботах 1–4.
 
 ## Модальності та сенсорні канали
 
-- відео 50 камер зон (основний потік 1080p, 15 кадр/с — для запису; допоміжний 360p, 5 кадр/с — для аналітики);
+- відео 50 камер зон (основний потік 1080p, 15 кадр/с — для запису й аналізу 5 кадр/с за ADR-0007; допоміжний 360p — резервний);
 - відео й кадри номерних знаків з 2 камер в'їзду/виїзду;
 - числова телеметрія 500 ультразвукових датчиків (опитування 10 Гц);
 - текстові результати розпізнавання номерів;
@@ -91,6 +92,40 @@ bash smart/bridgetest.sh                                                    # д
 | [docs/telemetry.md](docs/telemetry.md), [docs/deployment.md](docs/deployment.md) | Звіти занять 1 і 2 |
 | [docs/adr/0005-telemetry-patterns.md](docs/adr/0005-telemetry-patterns.md), [docs/adr/0006-gateway-language-stack.md](docs/adr/0006-gateway-language-stack.md) | Рішення щодо шаблонів і щодо мови та стека шлюзу |
 
+## ЛР4: модель на периферії
+
+Потрібні Python 3.10+, FFmpeg і `data/source.mp4` (ЛР2). Модель `.onnx` у репозиторій не входить: адресу, ліцензію й SHA-256 наведено в [ai/models/README.md](ai/models/README.md).
+
+```bash
+source .venv/Scripts/activate                              # Linux, macOS: .venv/bin/activate
+pip install -r ai/requirements.txt                         # onnxruntime, onnx, opencv-python, numpy, psutil
+curl -L -o ai/models/ssd_mobilenet_v1_12.onnx https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/ssd-mobilenetv1/model/ssd_mobilenet_v1_12.onnx
+python ai/detect.py                                        # перевірка моделі: входи, виходи, зайняті місця в 10 кадрах
+python ai/quantize.py                                      # float32 → int8 (10,2 МБ)
+python pipeline/pipeline.py                                # модель у process() → data/reference.mkv, results/people.csv
+
+# Вимірювання: вузол — 1 потік, канал 1 Мбіт/с і 50 мс; 3 прогони з чергуванням, процесор вільний
+export EDGE_THREADS=1 UPLINK_KBPS=1000 RTT_MS=50
+for run in 1 2 3; do for m in float32 int8; do for p in edge server; do python ai/bench.py $p $m; done; done; done
+
+python ai/accuracy.py                                      # 1-й запуск: кадри data/eval/ і шаблон results/labels.csv; після розмітки — accuracy.csv
+python ai/summary.py                                       # зведення й домінування → results/placement.csv
+python ai/quantize_study.py                                # додатково: налаштування int8 → results/quantization.csv
+python ai/frame_size.py                                    # додатково: менший кадр і C* → results/frame_size.csv
+```
+
+- `bench.py` **додає** рядок до `results/inference.csv`. Для нового набору вимірювань видаліть файл, інакше `summary.py` змішає прогони.
+- `pipeline.py` перезаписує `results/encoding.csv`. Числа ЛР2 відновлює `git checkout results/encoding.csv`.
+
+| Файл | Зміст |
+|---|---|
+| [ai/detect.py](ai/detect.py) | Модель: підготовка двох фрагментів, виведення, зіставлення авто з місцями P01–P06 |
+| [ai/quantize.py](ai/quantize.py), [ai/quantize_study.py](ai/quantize_study.py) | Квантування int8 і дослід із його налаштуваннями |
+| [ai/bench.py](ai/bench.py) | Латентність, пам'ять, процесор для edge і server |
+| [ai/accuracy.py](ai/accuracy.py), [ai/summary.py](ai/summary.py), [ai/frame_size.py](ai/frame_size.py) | Точність на розмічених кадрах, домінування, менший кадр |
+| [docs/inference.md](docs/inference.md), [docs/adr/0007-inference-placement.md](docs/adr/0007-inference-placement.md) | Звіт і рішення щодо розміщення |
+| [docs/architecture.md](docs/architecture.md) | **Підсумковий архітектурний опис**: подання, рішення, показники якості, компроміси, напрями, сценарій демонстрації |
+
 ## Діаграми
 
 | Подання | Точка зору | Джерело | Зображення |
@@ -116,6 +151,8 @@ for f in context components deployment; do
 done
 ```
 
+SVG компонентного подання й розгортання версії 1.2 згенеровано локально: mermaid із встановленого VS Code (розширення `mermaid-markdown-features`, ELK) у Chrome. Так нічого не довелося завантажувати; джерела `.mmd` і правила ті самі, а команда вище дає рівнозначний результат.
+
 Якщо `mermaid-cli` не може завантажити Chromium, передайте шлях до встановленого браузера через файл налаштувань Puppeteer (`-p puppeteer.json` з полем `executablePath`) або збережіть SVG на mermaid.live під тими самими назвами.
 
 ## Перевірка узгодженості
@@ -128,7 +165,8 @@ python tools/validate_project.py
 - комплектність файлів, кількість FR і NFR та їхні критерії;
 - шкалу критичності в реєстрі даних і суму бюджету затримки з власниками часток;
 - присутність кожної канонічної назви в `.mmd` і згенерованих `.svg` (правила відповідності R1–R5);
-- згадування кожної NFR в ADR, повноту сценаріїв якості та кількість комітів.
+- згадування кожної NFR в ADR, повноту сценаріїв якості та кількість комітів;
+- контрольні списки ЛР2, ЛР3 і ЛР4 (файли, стовпці CSV, розділи звітів, відсутність медіа й моделей у Git).
 
 ## Склад репозиторію
 
@@ -149,6 +187,8 @@ mmss-lab/
 │   ├── telemetry.md                 # ЛР3, заняття 1
 │   ├── deployment.md                # ЛР3, заняття 2
 │   ├── adr/0005-telemetry-patterns.md, adr/0006-gateway-language-stack.md   # ЛР3
+│   ├── inference.md, adr/0007-inference-placement.md   # ЛР4, заняття 1
+│   ├── architecture.md              # ЛР4: підсумковий архітектурний опис
 │   └── diagrams/
 │       ├── context.mmd      context.svg
 │       ├── components.mmd   components.svg
@@ -157,7 +197,9 @@ mmss-lab/
 ├── stream/                          # ЛР2: package.sh, player.html, vendor/, маніфести hls/ і dash/
 ├── smart/                           # ЛР3: sensors.py, collector.py, stats.py, gateway.py, Dockerfile,
 │                                    #      docker-compose.yml, broker/, loadtest.sh, plot.py, додаткові сценарії
-├── results/                         # ЛР2: encoding*.csv, qoe*.csv; ЛР3: load.csv, latency.png, bottleneck.csv, bridge.txt
+├── ai/                              # ЛР4: detect.py, quantize.py, bench.py, accuracy.py, summary.py, додаткові досліди, models/README.md
+├── results/                         # ЛР2: encoding*.csv, qoe*.csv; ЛР3: load.csv, latency.png, bottleneck.csv, bridge.txt;
+│                                    # ЛР4: inference.csv, labels.csv, accuracy*.csv, placement.csv, people.csv, quantization.csv, frame_size.csv
 └── tools/
     ├── validate_project.py
     └── qoe/                         # ЛР2: автоматизований прогін QoE (Puppeteer)
@@ -171,6 +213,7 @@ mmss-lab/
 |---|---|---|---|
 | 1.0 | 2026-10-10 | `lab1-v1.0` | Версія, подана в Google Classroom |
 | 1.1 | 2026-11-15 | `lab1-v1.1` | Самоперевірка за лекціями 1–4 (див. нижче) |
+| 1.2 | 2026-12-03 | — | Складники ЛР2–ЛР4 у поданнях, перевірка рішень вимірюваннями, ADR-0007, QS-03, [architecture.md](docs/architecture.md) |
 
 Що змінилося у версії 1.1:
 - **Рішення про доступ.** Перевірка сценарієм QS-02 показала, що без сервера автоматичний в'їзд неможливий, тому рішення про доступ перенесено на edge-вузол (Edge Access Control, ADR-0001 ред. 2).

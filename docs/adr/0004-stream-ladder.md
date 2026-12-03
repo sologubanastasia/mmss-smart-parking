@@ -6,6 +6,8 @@
 - [results/encoding.csv](../../results/encoding.csv) і [results/encoding_sweep.csv](../../results/encoding_sweep.csv) — кодування;
 - [results/qoe.csv](../../results/qoe.csv) і [results/qoe_extra.csv](../../results/qoe_extra.csv) — доставляння.
 
+**Підтверджено вимірюваннями ЛР2:** `startLevel: 0` дає старт 1,78–1,80 с на П3 замість 4,79–4,80 с, зупинок 0 (`qoe_extra.csv`, рядки «П3 hls start=low»; `qoe.csv`). Перегляд у підсумковому описі — [architecture.md](../architecture.md).
+
 ## Контекст
 
 Оператор і служба безпеки переглядають камеру зони та подійні фрагменти (ADR-0003) у Web Console. Розслідування за FR-10 потребує дрібних деталей. Місця перегляду відповідають трьом профілям мережі:

@@ -245,6 +245,61 @@ def validate_lab3() -> None:
     check("data/" in read(ROOT / ".gitignore"), "ЛР3: бази SQLite (data/) мають бути виключені з Git")
 
 
+def validate_lab4() -> None:
+    """Контрольний список здачі ЛР4 (виконується, якщо робота вже розпочата)."""
+    if not (ROOT / "ai").exists():
+        return
+    required = [
+        "ai/detect.py", "ai/quantize.py", "ai/bench.py", "ai/accuracy.py", "ai/summary.py",
+        "ai/requirements.txt", "ai/models/README.md", "results/people.csv", "results/inference.csv",
+        "results/labels.csv", "results/accuracy.csv", "results/placement.csv",
+        "docs/inference.md", "docs/architecture.md",
+    ]
+    for name in required:
+        check((ROOT / name).is_file(), f"ЛР4: немає файлу {name}")
+    check(len(list((DOCS / "adr").glob("0007-*.md"))) == 1, "ЛР4: потрібен один ADR 0007-*.md")
+    check("ai/models/*.onnx" in read(ROOT / ".gitignore"), "ЛР4: .gitignore не виключає ai/models/*.onnx")
+
+    inference = ROOT / "results/inference.csv"
+    if inference.is_file():
+        rows = [line.split(",") for line in read(inference).strip().splitlines()]
+        for place in ("edge", "server"):
+            for model in ("float32", "int8"):
+                count = sum(row[:2] == [place, model] for row in rows[1:])
+                check(count >= 3, f"ЛР4: {place}, {model} — потрібно щонайменше 3 прогони, знайдено {count}")
+    labels = ROOT / "results/labels.csv"
+    if labels.is_file():
+        lines = read(labels).strip().splitlines()
+        check(lines[0] == "frame,people" and len(lines) == 31, "ЛР4: labels.csv має містити 30 рядків frame,people")
+        check(all(line.split(",")[1].isdigit() for line in lines[1:]), "ЛР4: у labels.csv є незаповнені кадри")
+    placement = ROOT / "results/placement.csv"
+    if placement.is_file():
+        check(len(read(placement).strip().splitlines()) == 5, "ЛР4: placement.csv має містити 4 варіанти")
+
+    for name, headings in (
+        ("docs/inference.md", ("## Модель", "## Інтеграція", "## Вимірювання", "## Точність",
+                               "## Компроміс і рекомендація")),
+        ("docs/architecture.md", ("## Призначення і межі", "## Подання", "## Рішення", "## Показники якості",
+                                  "## Компроміси", "## Напрями подальшого дослідження", "## Демонстрація")),
+    ):
+        if (ROOT / name).is_file():
+            text = read(ROOT / name)
+            for heading in headings:
+                check(f"{heading}\n" in text, f"ЛР4: {name} не містить розділу «{heading[3:]}»")
+    if (ROOT / "docs/architecture.md").is_file():
+        text = read(ROOT / "docs/architecture.md")
+        for item in [f"NFR-0{n}" for n in range(1, 7)] + ["QS-01", "QS-02"]:
+            check(re.search(rf"^\| {item}[,|]", text, re.MULTILINE), f"ЛР4: {item} відсутня в «Показниках якості»")
+        for number in range(1, 8):
+            check(f"[{number:04d}](adr/{number:04d}-" in text, f"ЛР4: ADR-{number:04d} відсутній у реєстрі рішень")
+
+
+def validate_tracked_files() -> None:
+    result = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True)
+    banned = [f for f in result.stdout.splitlines() if re.search(r"\.(mp4|mkv|mov|avi|jpg|onnx)$", f)]
+    check(not banned, f"У Git не має бути медіа чи моделей: {banned}")
+
+
 def validate_commit_count() -> None:
     result = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
     check(int(result.stdout.strip()) >= 2, "Історія має містити щонайменше два коміти")
@@ -257,15 +312,17 @@ def main() -> int:
     validate_adrs_and_scenarios()
     validate_lab2()
     validate_lab3()
+    validate_lab4()
     if "--skip-git" not in sys.argv:
         validate_commit_count()
+        validate_tracked_files()
     if errors:
         print("Перевірку не пройдено:")
         for message in errors:
             print(f"  - {message}")
         return 1
     print("Перевірку пройдено: комплектність, вимоги, бюджет, правила відповідності R1–R5, ADR і сценарії, "
-          "контрольні списки ЛР2 і ЛР3")
+          "контрольні списки ЛР2, ЛР3 і ЛР4")
     return 0
 
 

@@ -14,17 +14,18 @@ flowchart LR
     end
 
     subgraph EdgeNode["Edge Node — технічне приміщення парковки<br/>16 CPU, GPU, 64 ГБ ОЗП"]
-        video["Video Analytics (GPU)"]
+        pipe["Media Pipeline<br/>апаратний декодер GPU"]
+        video["Video Analytics<br/>SSD-MobileNet v1, ONNX Runtime, float32<br/>1 потік CPU на камеру (ADR-0007)<br/>72 мс на кадр, p95 105 мс"]
         lpr["LPR Service (GPU)"]
-        tbroker["Telemetry Broker"]
+        tbroker["Telemetry Broker<br/>Mosquitto, 0,5 CPU, 128 МБ"]
         ingest["Sensor Ingest"]
         sync["Time Synchronizer<br/>NTP-сервер"]
         fusion["Occupancy Fusion"]
         edgeAccess["Edge Access Control"]
         cbroker["Control Broker"]
-        eventBuffer[("Local Event Buffer<br/>SSD 256 ГБ")]
+        eventBuffer[("Local Event Buffer<br/>SQLite, SSD 256 ГБ")]
         videoBuffer[("Local Video Buffer<br/>SSD 2 ТБ, шифрування, 12 год")]
-        syncAgent["Sync Agent<br/>ліміт 60 Мбіт/с"]
+        syncAgent["Sync Agent<br/>ліміт 60 Мбіт/с<br/>gateway.py: 0,25 CPU, 128 МБ"]
         localMetrics["Local Metrics"]
     end
 
@@ -40,6 +41,9 @@ flowchart LR
             guidance["Guidance Service"]
             devices["Device Registry"]
             paymentAdapter["Payment Adapter"]
+            cloudBroker["Cloud Telemetry Broker<br/>Mosquitto"]
+            collector["Telemetry Collector"]
+            packager["HLS Packager<br/>FFmpeg"]
         end
         db[("Metadata DB<br/>Data Node")]
         media[("Event Media Storage<br/>об'єктне сховище, 10 ТБ")]
@@ -59,11 +63,12 @@ flowchart LR
         notify["Notification Service"]
     end
 
-    cams -->|"RTSP, VLAN відео 1 Гбіт/с: 25 Мбіт/с"| video
-    cams -->|"RTSP, VLAN відео: 150 Мбіт/с"| videoBuffer
+    cams -->|"RTSP, VLAN відео 1 Гбіт/с:<br/>основний потік 150 Мбіт/с"| videoBuffer
+    cams -->|"той самий основний потік:<br/>кадри аналізу 5 кадр/с"| pipe
+    pipe -->|"у пам'яті вузла: 2 фрагменти 300 × 300"| video
     lprcams -->|"RTSP, VLAN відео: 8 Мбіт/с"| lpr
     sensors -->|"RS-485, 10 Гц"| sensorctl
-    sensorctl -->|"MQTT QoS 1 + TLS, VLAN керування"| tbroker
+    sensorctl -->|"MQTT + TLS, VLAN керування:<br/>відліки QoS 0, події QoS 1"| tbroker
     tbroker -->|"MQTT, лічильники зон"| board
     cbroker -->|"MQTT QoS 1 + TLS, VLAN керування"| gate
     gate -->|"підтвердження"| cbroker
@@ -71,6 +76,7 @@ flowchart LR
     sync -.->|"NTP"| sensorctl
 
     syncAgent <-->|"HTTPS / TLS 1.3, WAN 100 Мбіт/с:<br/>події й фрагменти ↑, політики доступу ↓"| lb
+    syncAgent -->|"MQTT QoS 1 + TLS, WAN: телеметрія,<br/>резерв 5 Мбіт/с, буфер на розрив"| cloudBroker
     localMetrics -.->|"HTTPS, WAN: метрики, heartbeat"| obs
     console -->|"HTTPS, LAN парковки: ручне керування"| edgeAccess
 
@@ -97,8 +103,8 @@ flowchart LR
     classDef client fill:#ffe8e8,stroke:#a23a3a,color:#5a2020;
     classDef external fill:#f1f5f9,stroke:#475569,color:#1e293b;
     class cams,lprcams,sensors,sensorctl,gate,board device;
-    class video,lpr,tbroker,ingest,sync,fusion,edgeAccess,cbroker,syncAgent,localMetrics edge;
+    class pipe,video,lpr,tbroker,ingest,sync,fusion,edgeAccess,cbroker,syncAgent,localMetrics edge;
     class eventBuffer,videoBuffer,db,media,audit data;
-    class lb,api1,api2,access,sessions,guidance,devices,paymentAdapter,obs server;
+    class cloudBroker,collector,packager,lb,api1,api2,access,sessions,guidance,devices,paymentAdapter,obs server;
     class app,console client;
     class paymentService,notify external;

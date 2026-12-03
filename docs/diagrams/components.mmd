@@ -12,17 +12,18 @@ flowchart LR
     end
 
     subgraph Edge["Периферійне оброблення (edge)"]
-        video["Video Analytics"]
+        pipe["Media Pipeline<br/>ЛР2: декодування → маска й process() → H.264"]
+        video["Video Analytics<br/>ЛР4: SSD-MobileNet v1, ONNX,<br/>float32, 1 потік (ADR-0007)"]
         lpr["LPR Service"]
-        tbroker["Telemetry Broker"]
+        tbroker["Telemetry Broker<br/>ЛР3: edge-broker, Mosquitto"]
         ingest["Sensor Ingest"]
         sync["Time Synchronizer"]
         fusion["Occupancy Fusion"]
         edgeAccess["Edge Access Control<br/>кеш політик доступу"]
         cbroker["Control Broker"]
-        eventBuffer[("Local Event Buffer")]
+        eventBuffer[("Local Event Buffer<br/>ЛР3: outbox SQLite")]
         videoBuffer[("Local Video Buffer")]
-        syncAgent["Sync Agent"]
+        syncAgent["Sync Agent<br/>ЛР3: gateway.py"]
         localMetrics["Local Metrics"]
     end
 
@@ -32,6 +33,9 @@ flowchart LR
     end
 
     subgraph Core["Серверні компоненти"]
+        cloudBroker["Cloud Telemetry Broker<br/>ЛР3: cloud-broker, Mosquitto"]
+        collector["Telemetry Collector<br/>ЛР3: collector.py"]
+        packager["HLS Packager<br/>ЛР2: 1080p / 720p / 360p, 2 с"]
         api["Parking API"]
         access["Access Service"]
         sessions["Session Service"]
@@ -46,7 +50,7 @@ flowchart LR
 
     subgraph Clients["Клієнти"]
         app["Driver App"]
-        console["Web Console<br/>ролі: оператор, безпека,<br/>адміністратор, власник, DPO"]
+        console["Web Console<br/>ролі: оператор, безпека,<br/>адміністратор, власник, DPO<br/>ЛР2: плеєр hls.js, startLevel 0"]
     end
 
     subgraph External["Зовнішні системи"]
@@ -54,15 +58,17 @@ flowchart LR
         notify["Notification Service"]
     end
 
-    cams -->|"допоміжний потік 360p, RTSP"| video
+    cams -->|"основний потік 1080p, RTSP"| pipe
+    pipe -->|"фрагменти кадру 1080p, 5 кадр/с, після маски"| video
     cams -->|"основний потік 1080p, RTSP"| videoBuffer
     lprcams -->|"RTSP"| lpr
     sensors -->|"відліки 10 Гц"| sensorctl
-    sensorctl -->|"пакети 1 Гц і події, MQTT QoS 1"| tbroker
+    sensorctl -->|"відліки QoS 0, події QoS 1, MQTT"| tbroker
     tbroker -->|"відліки"| ingest
+    tbroker -->|"підписка p1/+/+/tele"| syncAgent
     sync -.->|"NTP"| cams
     sync -.->|"NTP"| sensorctl
-    video -->|"ознаки з мітками часу"| sync
+    video -->|"зайняті місця з мітками часу"| sync
     ingest -->|"відліки з мітками часу"| sync
     sync -->|"вирівняні події"| fusion
     fusion -->|"стан місця"| eventBuffer
@@ -74,10 +80,16 @@ flowchart LR
     cbroker -->|"команда"| gate
     gate -->|"підтвердження"| cbroker
     edgeAccess -->|"події в'їзду й виїзду"| eventBuffer
-    eventBuffer -->|"outbox"| syncAgent
-    videoBuffer -->|"подійні фрагменти"| syncAgent
+    eventBuffer <-->|"outbox, видалення після PUBACK"| syncAgent
+    videoBuffer -->|"подійні фрагменти"| pipe
+    pipe -->|"фрагменти з маскою, H.264"| syncAgent
     syncAgent -->|"події з ID"| api
     syncAgent -->|"фрагменти"| media
+    syncAgent -->|"телеметрія, MQTT QoS 1"| cloudBroker
+    cloudBroker -->|"постійна сесія, QoS 1"| collector
+    collector -->|"покази без дублікатів"| db
+    media -->|"фрагмент"| packager
+    packager -->|"драбина HLS"| media
     access -->|"політики доступу"| syncAgent
     syncAgent -->|"кеш політик"| edgeAccess
     localMetrics -->|"метрики, heartbeat"| obs
@@ -108,8 +120,8 @@ flowchart LR
     classDef client fill:#ffe8e8,stroke:#a23a3a,color:#5a2020;
     classDef external fill:#f1f5f9,stroke:#475569,color:#1e293b;
     class cams,lprcams,sensors,sensorctl,gate,board source;
-    class video,lpr,tbroker,ingest,sync,fusion,edgeAccess,cbroker,syncAgent,localMetrics edge;
+    class pipe,video,lpr,tbroker,ingest,sync,fusion,edgeAccess,cbroker,syncAgent,localMetrics edge;
     class eventBuffer,videoBuffer,db,media,audit data;
-    class api,access,sessions,guidance,devices,paymentAdapter,obs core;
+    class cloudBroker,collector,packager,api,access,sessions,guidance,devices,paymentAdapter,obs core;
     class app,console client;
     class paymentService,notify external;

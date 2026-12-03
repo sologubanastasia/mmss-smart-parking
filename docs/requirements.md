@@ -1,6 +1,6 @@
 # Вимоги до системи розумної парковки
 
-Версія опису 1.1 (2026-11-15). Базова версія 1.0 (2026-10-10) позначена тегом `lab1-v1.0`; перелік змін — у [README](../README.md#історія-версій-опису).
+Версія опису 1.2 (2026-12-03): додано складники ЛР2–ЛР4 і результат перевірки A-05; вимоги не змінено. Підсумковий опис — [architecture.md](architecture.md). Версія 1.1 — 2026-11-15. Базова версія 1.0 (2026-10-10) позначена тегом `lab1-v1.0`; перелік змін — у [README](../README.md#історія-версій-опису).
 
 ## 1. Призначення системи
 
@@ -265,7 +265,7 @@ Lзаг = Lсенс + Lобр + Lмер + Lвідобр; кожна частка
 - A-02: камери підтримують два потоки (основний і допоміжний) і синхронізацію часу за NTP;
 - A-03: edge-вузол — сервер із 16 ядрами CPU, GPU з апаратним декодуванням і ≥ 16 ГБ відеопам'яті, 64 ГБ ОЗП, SSD 2 ТБ і 256 ГБ;
 - A-04: канал парковки до сервера — 100 Мбіт/с симетрично, RTT ≤ 50 мс, доступність 99,5 %;
-- A-05: оцінка продуктивності класифікатора ≈ 0,15 мс на ділянку кадру в пакеті на GPU; підлягає вимірюванню на цільовому обладнанні в ЛР4, коли модель ONNX буде вбудовано в `process()` конвеєра ЛР2;
+- A-05: оцінка продуктивності класифікатора ≈ 0,15 мс на ділянку кадру в пакеті на GPU. Перевірка ЛР4: детектор SSD-MobileNet v1 на одному ядрі процесора — 72,2 мс на кадр, ≈ 12 мс на місце; GPU не вимірювався, тож припущення **не підтверджено** ([inference.md](inference.md));
 - A-06: навчальні відео й телеметрію записують або генерують без реальних персональних даних;
 - A-07: платіжний сервіс підтримує ідемпотентні запити, а оплату за сесії, закриті без зв'язку, списують після синхронізації;
 - A-08: оператор перебуває на парковці й має доступ до її локальної мережі.
@@ -283,8 +283,8 @@ Lзаг = Lсенс + Lобр + Lмер + Lвідобр; кожна частка
 | Зона | Архітектурні елементи |
 |---|---|
 | Польові пристрої | IP Cameras, LPR Cameras, Ultrasonic Sensors, Sensor Controllers, Gate Controller, Information Board |
-| Edge-вузол | Video Analytics, LPR Service, Sensor Ingest, Time Synchronizer, Occupancy Fusion, Edge Access Control, Telemetry Broker, Control Broker, Local Event Buffer, Local Video Buffer, Sync Agent, Local Metrics |
-| Серверний сегмент | Parking API, Access Service, Session Service, Guidance Service, Device Registry, Payment Adapter, Metadata DB, Event Media Storage, Audit Log, Observability |
+| Edge-вузол | Media Pipeline, Video Analytics, LPR Service, Sensor Ingest, Time Synchronizer, Occupancy Fusion, Edge Access Control, Telemetry Broker, Control Broker, Local Event Buffer, Local Video Buffer, Sync Agent, Local Metrics |
+| Серверний сегмент | Cloud Telemetry Broker, Telemetry Collector, HLS Packager, Parking API, Access Service, Session Service, Guidance Service, Device Registry, Payment Adapter, Metadata DB, Event Media Storage, Audit Log, Observability |
 | Клієнти | Driver App, Web Console |
 | Зовнішні системи | Payment Service, Notification Service |
 | Інфраструктура (лише подання розгортання) | Reverse Proxy / Load Balancer, Parking API instance 1, Parking API instance 2 |
@@ -295,7 +295,7 @@ Lзаг = Lсенс + Lобр + Lмер + Lвідобр; кожна частка
 
 | Правило | Формулювання | Результат перевірки |
 |---|---|---|
-| R1 | Кожен складник компонентного подання розміщено на вузлі подання розгортання; жоден вузол не порожній | Виконано: 30 складників, табл. 11.3 |
+| R1 | Кожен складник компонентного подання розміщено на вузлі подання розгортання; жоден вузол не порожній | Виконано: 34 складники, табл. 11.3 |
 | R2 | Кожна зовнішня сторона контекстного подання має щонайменше один інтерфейс у компонентному поданні | Виконано: табл. 11.4 |
 | R3 | Кожен потік, що перетинає межу системи, має в поданні розгортання протокол і напрям | Виконано: HTTPS/WSS для клієнтів, HTTPS для зовнішніх систем, фізичні канали для середовища |
 | R4 | Кожна NFR згадана щонайменше в одному ADR; кожна частка бюджету затримки має рівно одного власника | Виконано: розділ 12, табл. 8.1 |
@@ -306,9 +306,9 @@ Lзаг = Lсенс + Lобр + Lмер + Lвідобр; кожна частка
 | Вузол подання розгортання | Складники компонентного подання |
 |---|---|
 | Польові пристрої | IP Cameras ×50, LPR Cameras ×2, Ultrasonic Sensors ×500, Sensor Controllers ×50, Gate Controller ×2, Information Board ×6 |
-| Edge Node | Video Analytics, LPR Service, Sensor Ingest, Time Synchronizer, Occupancy Fusion, Edge Access Control, Telemetry Broker, Control Broker, Local Event Buffer, Local Video Buffer, Sync Agent, Local Metrics |
+| Edge Node | Media Pipeline, Video Analytics, LPR Service, Sensor Ingest, Time Synchronizer, Occupancy Fusion, Edge Access Control, Telemetry Broker, Control Broker, Local Event Buffer, Local Video Buffer, Sync Agent, Local Metrics |
 | API Nodes ×2 | Parking API (instance 1, instance 2) |
-| App Node | Access Service, Session Service, Guidance Service, Device Registry, Payment Adapter |
+| App Node | Access Service, Session Service, Guidance Service, Device Registry, Payment Adapter, Cloud Telemetry Broker, Telemetry Collector, HLS Packager |
 | Data Node | Metadata DB |
 | Object Storage | Event Media Storage |
 | Ops Node | Observability, Audit Log |
@@ -327,10 +327,11 @@ Lзаг = Lсенс + Lобр + Lмер + Lвідобр; кожна частка
 
 ### 11.5. Відомі обмеження опису
 
-- K-01: продуктивність класифікатора (A-05) і, отже, ρ GPU — розрахункова; підтверджується вимірюванням у ЛР4 (модель ONNX у `process()`). Стадії конвеєра без моделі вже виміряно в ЛР2 ([pipeline.md](pipeline.md)). Якщо ρ > 0,7, застосовується план із NFR-02: другий edge-вузол, зони діляться між вузлами.
+- K-01: ρ GPU розрахункова: у ЛР4 модель виміряно лише на процесорі. На 5 зон за 5 кадр/с ρ процесора = 1,13, тому діє план із NFR-02: 2,5 кадр/с, другий edge-вузол або GPU (ADR-0007). Стадії конвеєра без моделі виміряно в ЛР2 ([pipeline.md](pipeline.md)), з моделлю — у ЛР4 ([inference.md](inference.md)).
 - K-02: пропускна здатність WAN (A-04) — припущення, яке погоджують із власником до розгортання; за меншого каналу пропорційно зростає час дренажу фрагментів у QS-02.
+- K-03: D-02 (640×360) для аналізу сцени з ≈ 70 місцями непридатний (A = 0,100, ЛР4). Потік лишається резервним; аналіз іде за фрагментами D-01 (ADR-0007). Розрахунки VLAN і бюджет NFR-01 консервативні: вони враховують обидва потоки.
 
-Неузгодженостей між поданнями на момент версії 1.1 не виявлено.
+Неузгодженостей між поданнями на момент версії 1.2 не виявлено.
 
 ## 12. Матриця трасовності
 

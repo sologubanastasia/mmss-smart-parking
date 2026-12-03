@@ -65,7 +65,7 @@ def process(frame, t):
     1. Маскування приватної зони (C-03, NFR-05 ЛР1) — пікселізація.
     2. На кадрах аналізу — виявлення зайнятих місць моделлю (до накладання графіки);
        між аналізами діє останній результат.
-    3. Межі місць: червоні — зайняті, зелені — вільні; рамка знайденого авто.
+    3. Межі місць: червоні — зайняті (occ), зелені — вільні (free); рамка знайденого авто.
     4. Мітка часу, камера й кількість зайнятих місць (шрифти OpenCV — лише латиниця).
     """
     h, w = frame.shape[:2]
@@ -84,10 +84,12 @@ def process(frame, t):
     scale = h / 1080
     for name, box in SPOTS.items():
         sx0, sy0, sx1, sy1 = to_pixels(box, w, h)
-        color = (60, 60, 255) if name in state["taken"] else (60, 220, 60)
+        taken = name in state["taken"]
+        color = (60, 60, 255) if taken else (60, 220, 60)
         cv2.rectangle(frame, (sx0, sy0), (sx1, sy1), color, max(1, round(2 * scale)))
-        cv2.putText(frame, name, (sx0 + 6, sy0 + round(26 * scale)), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8 * scale, color, max(1, round(2 * scale)), cv2.LINE_AA)
+        text = f"{name} {'occ' if taken else 'free'}"  # стан і словом, не лише кольором (QS-03)
+        cv2.putText(frame, text, (sx0 + 2, sy0 - round(8 * scale)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6 * scale, (255, 255, 255), max(1, round(2 * scale)), cv2.LINE_AA)
     for car in state["taken"].values():
         cx0, cy0, cx1, cy1 = to_pixels(car, w, h)
         cv2.rectangle(frame, (cx0, cy0), (cx1, cy1), (255, 255, 255), max(1, round(scale)))

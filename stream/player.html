@@ -8,15 +8,16 @@
 <style>
   body { font-family: system-ui, sans-serif; margin: 20px; max-width: 900px; }
   video { width: 100%; background: #000; }
+  button, input { min-height: 28px; }  /* WCAG 2.2, 2.5.8: ціль ≥ 24 px */
   td { padding: 2px 12px 2px 0; }
   pre { background: #f4f6f9; padding: 8px; }
 </style>
 </head>
 <body>
 <h1>Адаптивний потік: вимірювання QoE</h1>
-<p>Профіль мережі: <input id="profile" value="П1" size="6">
+<p><label>Профіль мережі: <input id="profile" value="П1" size="6"></label>
   <button id="start">Старт</button></p>
-<video id="video" muted playsinline></video>
+<video id="video" muted playsinline controls aria-label="Відео камери CAM-01"></video>
 <table>
   <tr><td>Рівень якості</td><td id="level">—</td></tr>
   <tr><td>Буфер, с</td><td id="buffer">—</td></tr>
