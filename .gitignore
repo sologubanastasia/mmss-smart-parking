@@ -10,3 +10,6 @@ stream/hls/**/*.ts
 stream/dash/*.m4s
 __pycache__/
 node_modules/
+
+# ЛР4: файли моделей (джерело й SHA-256 — ai/models/README.md)
+ai/models/*.onnx

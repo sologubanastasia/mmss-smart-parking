@@ -3,16 +3,20 @@
 Предметна область: розумна парковка, камера зони (D-01 у docs/requirements.md).
 Запуск з кореня репозиторію: python pipeline/pipeline.py
 Вхід: data/source.mp4
-Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv
+Вихід: data/reference.mkv, data/out/*.mp4, results/encoding.csv, results/people.csv
 """
 import csv
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import cv2
+
+sys.path.insert(0, "ai")  # модуль ai/detect.py
+from detect import SPOTS, Detector  # noqa: E402
 
 SRC = Path("data/source.mp4")
 REF = Path("data/reference.mkv")  # еталон: перетворені кадри без втрат
@@ -36,20 +40,18 @@ VARIANTS = [
     ("av1_3000k", "av1", "3000k"),
 ]
 
-# Межі контрольованих паркомісць і приватна зона в нормованих координатах
-# (x0, y0, x1, y1) — не залежать від роздільної здатності кадру.
-SPOTS = {
-    "P01": (0.320, 0.838, 0.445, 0.995),
-    "P02": (0.448, 0.847, 0.578, 1.000),
-    "P03": (0.557, 0.759, 0.698, 0.981),
-    "P04": (0.357, 0.634, 0.432, 0.736),
-    "P05": (0.271, 0.634, 0.333, 0.736),
-    "P06": (0.193, 0.653, 0.255, 0.750),
-}
+# Модель ЛР4: варіант і кількість потоків — за ADR-0007
+MODEL, THREADS = "float32", 1
+ANALYSIS_FPS = 5  # частота аналізу f_а, кадр/с: допоміжний потік D-02, NFR-01, NFR-04
+PEOPLE_CSV = Path("results/people.csv")  # назву файлу й стовпців задано методичкою ЛР4
+
+# Приватна зона в нормованих координатах (x0, y0, x1, y1); межі паркомісць SPOTS — в ai/detect.py
 PRIVATE_ZONE = (0.000, 0.185, 0.229, 0.255)  # вікна сусіднього готелю
 MOSAIC = 16  # розмір блока пікселізації, пікселів
 
 stats = {"decode_s": 0.0, "transform_s": 0.0}
+DETECTOR = None  # створює main(): sweep.py імпортує модуль без моделі
+state = {"taken": {}, "rows": []}  # останній результат моделі й журнал
 
 
 def to_pixels(box, width, height):
@@ -58,11 +60,13 @@ def to_pixels(box, width, height):
 
 
 def process(frame, t):
-    """Перетворення одного кадру. У ЛР 4 сюди підключається модель ONNX.
+    """Перетворення одного кадру: модель ONNX і накладання результату.
 
     1. Маскування приватної зони (C-03, NFR-05 ЛР1) — пікселізація.
-    2. Накладання меж паркомісць, які аналізує Video Analytics.
-    3. Мітка часу та ідентифікатор камери (вбудовані шрифти OpenCV — лише латиниця).
+    2. На кадрах аналізу — виявлення зайнятих місць моделлю (до накладання графіки);
+       між аналізами діє останній результат.
+    3. Межі місць: червоні — зайняті, зелені — вільні; рамка знайденого авто.
+    4. Мітка часу, камера й кількість зайнятих місць (шрифти OpenCV — лише латиниця).
     """
     h, w = frame.shape[:2]
     x0, y0, x1, y1 = to_pixels(PRIVATE_ZONE, w, h)
@@ -71,14 +75,24 @@ def process(frame, t):
                        interpolation=cv2.INTER_LINEAR)
     frame[y0:y1, x0:x1] = cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
 
+    if round(t * FPS) % (FPS // ANALYSIS_FPS) == 0:  # кадр аналізу
+        started = time.perf_counter()
+        state["taken"] = dict(DETECTOR(frame))
+        state["rows"].append((f"{t:.2f}", len(state["taken"]),
+                              round(1000 * (time.perf_counter() - started))))
+
     scale = h / 1080
     for name, box in SPOTS.items():
         sx0, sy0, sx1, sy1 = to_pixels(box, w, h)
-        cv2.rectangle(frame, (sx0, sy0), (sx1, sy1), (0, 220, 255), max(1, round(2 * scale)))
+        color = (60, 60, 255) if name in state["taken"] else (60, 220, 60)
+        cv2.rectangle(frame, (sx0, sy0), (sx1, sy1), color, max(1, round(2 * scale)))
         cv2.putText(frame, name, (sx0 + 6, sy0 + round(26 * scale)), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8 * scale, (0, 220, 255), max(1, round(2 * scale)), cv2.LINE_AA)
+                    0.8 * scale, color, max(1, round(2 * scale)), cv2.LINE_AA)
+    for car in state["taken"].values():
+        cx0, cy0, cx1, cy1 = to_pixels(car, w, h)
+        cv2.rectangle(frame, (cx0, cy0), (cx1, cy1), (255, 255, 255), max(1, round(scale)))
 
-    label = f"{CAMERA_ID}  t={t:6.2f} s"
+    label = f"{CAMERA_ID}  t={t:6.2f} s  occupied: {len(state['taken'])}/{len(SPOTS)}"
     font_scale, thickness = 1.2 * scale, max(1, round(2 * scale))
     (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)
     origin = (20, round(50 * scale))
@@ -161,9 +175,13 @@ def quality(out):
 
 
 def main():
+    global DETECTOR
+    DETECTOR = Detector(MODEL, THREADS)
     OUT.mkdir(parents=True, exist_ok=True)
     CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
     frames = transform()
+    with PEOPLE_CSV.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([("t_s", "people", "frame_ms")] + state["rows"])
     duration = frames / FPS
     raw_kbps = WIDTH * HEIGHT * FPS * DEPTH / 1000
     print(f"Еталон: {frames} кадрів, {duration:.1f} с, {WIDTH}x{HEIGHT}, {FPS} кадр/с")
